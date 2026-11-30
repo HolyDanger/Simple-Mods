@@ -1,6 +1,7 @@
 #pragma once
 #include <windows.h>
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <climits>
 #include <filesystem>
@@ -52,6 +53,46 @@ inline bool ValidKey(const std::wstring& key) {
         if (!((c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') ||
               (c >= L'0' && c <= L'9') || c == L'_' || c == L'-')) return false;
     return true;
+}
+
+using Version = std::array<int, 3>;
+
+inline std::optional<Version> ParseVersion(const std::wstring& value) {
+    Version version{};
+    size_t start = 0;
+    for (auto& part : version) {
+        const auto end = value.find(L'.', start);
+        const auto parsed = Integer(value.substr(start, end - start));
+        if (!parsed || *parsed < 0) return {};
+        part = *parsed;
+        if (end == std::wstring::npos) return version;
+        start = end + 1;
+    }
+    return {};
+}
+
+struct Dependency {
+    std::wstring id;
+    std::optional<Version> minimum;
+    std::wstring requirement;
+};
+
+inline std::vector<Dependency> ReadDependencies(const std::wstring& value, bool& invalid) {
+    std::vector<Dependency> result;
+    for (const auto& item : Split(value, L',')) {
+        const auto separator = item.find(L">=");
+        if (separator == std::wstring::npos) {
+            result.push_back({item, {}, item});
+            continue;
+        }
+        const auto ids = Split(item.substr(0, separator), L',');
+        const auto versions = Split(item.substr(separator + 2), L',');
+        if (ids.size() != 1 || versions.size() != 1) { invalid = true; continue; }
+        const auto minimum = ParseVersion(versions.front());
+        if (!minimum) { invalid = true; continue; }
+        result.push_back({ids.front(), minimum, item});
+    }
+    return result;
 }
 
 enum class Kind { Toggle, Integer, Choice };

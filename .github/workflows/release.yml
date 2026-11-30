@@ -34,7 +34,7 @@ jobs:
             fi
           done
   build:
-    if: startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && (inputs.publish || github.event.head_commit.message == 'Release Simple Mods 0.5.0'))
+    if: startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && (inputs.publish || startsWith(github.event.head_commit.message, 'Release Simple Mods ')))
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262

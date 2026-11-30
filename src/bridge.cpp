@@ -1,5 +1,6 @@
 #include "bridge.h"
 #include "runtime.h"
+#include "NeighborModV2.h"
 #include "MinHook.h"
 #include "localization.h"
 #include <cstdint>
@@ -283,6 +284,27 @@ void __fastcall hook(U self,U function,void* params){
     nested=false;
 }
 bool HasGameThread(){return gameThread.load(std::memory_order_relaxed)!=0;}
+bool GetPlayerPosition(NeighborPosition& position){
+    if(GetCurrentThreadId()!=gameThread.load(std::memory_order_relaxed) || !valid(menu) ||
+       displayed(startMenu))return false;
+    const auto owner=fn(menu,"GetOwningPlayer");
+    const auto ownerResult=field(owner,"ReturnValue");
+    if(!ownerResult || po(owner,"ReturnValue")!=0 || read<int>(ownerResult+0x34)!=sizeof(U))return false;
+    U controller=0;
+    original(menu,owner,&controller);
+    if(!valid(controller))return false;
+    const auto pawn=prop(controller,"Pawn");
+    if(!valid(pawn))return false;
+    const auto location=fn(pawn,"K2_GetActorLocation");
+    const auto locationResult=field(location,"ReturnValue");
+    if(!locationResult || po(location,"ReturnValue")!=0 ||
+       read<int>(locationResult+0x34)!=sizeof(NeighborPosition))return false;
+    NeighborPosition candidate{};
+    original(pawn,location,&candidate);
+    if(!std::isfinite(candidate.x) || !std::isfinite(candidate.y) || !std::isfinite(candidate.z))return false;
+    position=candidate;
+    return true;
+}
 bool Init(void(*logger)(const char*)){
     logMessage=logger;base=(U)GetModuleHandleW(nullptr);auto dos=(IMAGE_DOS_HEADER*)base;auto nt=(IMAGE_NT_HEADERS*)(base+dos->e_lfanew);
     if(nt->FileHeader.TimeDateStamp!=1545572128||nt->OptionalHeader.SizeOfImage!=55848960){logger("Native menu: unsupported executable profile; F6 manager remains available.");return false;}

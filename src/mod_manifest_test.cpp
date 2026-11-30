@@ -25,5 +25,11 @@ int main() {
     if (settings[0].value != 0 || settings[1].value != 24 ||
         settings[1].fallback != 8 || settings[2].value != 1) return 3;
     if (Manifest::Integer(L"2147483648") || Manifest::Integer(L"2x")) return 4;
+    if (!(Manifest::ParseVersion(L"1.2") < Manifest::ParseVersion(L"1.10.0")) ||
+        Manifest::ParseVersion(L"1..2") || Manifest::ParseVersion(L"1.2.3.4")) return 5;
+    bool invalidDependency = false;
+    const auto dependencies = Manifest::ReadDependencies(L"Base Mod, TexturePack >= 1.2, Broken >= abc", invalidDependency);
+    if (!invalidDependency || dependencies.size() != 2 || dependencies[0].id != L"Base Mod" ||
+        dependencies[1].id != L"TexturePack" || dependencies[1].minimum != Manifest::ParseVersion(L"1.2.0")) return 6;
     puts("PASS: manifest validation, choice defaults and saved-value clamping");
 }

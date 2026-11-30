@@ -16,6 +16,10 @@ struct NeighborContextV2 {
 
 typedef void (*NeighborGameTask)(void* data);
 
+struct NeighborPosition {
+    float x, y, z;
+};
+
 struct NeighborHostV2 {
     uint32_t size, abi;
     void* mod;
@@ -23,6 +27,7 @@ struct NeighborHostV2 {
     void (*DrawText)(float x, float y, float size, uint32_t rgba, const char* utf8);
     int (*GetSetting)(void* mod, const char* key, int32_t* value);
     int (*QueueGameTask)(void* mod, NeighborGameTask task, void* data);
+    int (*GetPlayerPosition)(void* mod, NeighborPosition* position);
 };
 
 struct NeighborModV2 {

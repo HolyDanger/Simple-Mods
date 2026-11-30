@@ -24,6 +24,7 @@ struct GameTask {
 static std::deque<GameTask> gameTasks;
 static std::atomic<bool> haveGameTasks = false;
 static thread_local Mod* callbackOwner = nullptr;
+static thread_local bool executingGameTask = false;
 
 struct ModCallbackScope {
     Mod* previous;
@@ -59,6 +60,11 @@ static int queueGameTask(void* context, NeighborGameTask task, void* data) {
     return 1;
 }
 
+static int getPlayerPosition(void* context, NeighborPosition* position) {
+    if (!executingGameTask || !context || context != callbackOwner || !position) return 0;
+    return Bridge::GetPlayerPosition(*position) ? 1 : 0;
+}
+
 static bool runGameTask(const GameTask& task) {
     __try {
         task.callback(task.data);
@@ -76,7 +82,10 @@ void RunModGameTasks() {
         gameTasks.pop_front();
         if (!task.mod->active || task.mod->gameTaskFailed) continue;
         ModCallbackScope scope(*task.mod);
-        if (!runGameTask(task)) task.mod->gameTaskFailed = true;
+        executingGameTask = true;
+        const bool ok = runGameTask(task);
+        executingGameTask = false;
+        if (!ok) task.mod->gameTaskFailed = true;
     }
     haveGameTasks = !gameTasks.empty();
 }
@@ -156,6 +165,14 @@ static bool hasId(const std::vector<std::wstring>& ids, const std::wstring& id) 
     });
 }
 
+static bool needs(const Mod& mod, const std::wstring& id) {
+    return std::any_of(mod.requires.begin(), mod.requires.end(), [&](const auto& requirement) {
+        return _wcsicmp(requirement.id.c_str(), id.c_str()) == 0;
+    });
+}
+
+static const auto loaderVersion = Manifest::ParseVersion(wide(SIMPLE_MODS_VERSION));
+
 static void disableMod(Mod& mod, L10n::Key error = L10n::Key::None) {
     if (!mod.active) return;
     mod.active = mod.enabled = false;
@@ -163,7 +180,7 @@ static void disableMod(Mod& mod, L10n::Key error = L10n::Key::None) {
         [&](const GameTask& task) { return task.mod == &mod; }), gameTasks.end());
     haveGameTasks = !gameTasks.empty();
     for (auto& dependent : mods) {
-        if (dependent.active && hasId(dependent.requires, mod.id))
+        if (dependent.active && needs(dependent, mod.id))
             disableMod(dependent, L10n::Key::Dependency);
     }
     if (mod.builtin) {
@@ -180,7 +197,7 @@ static void disableMod(Mod& mod, L10n::Key error = L10n::Key::None) {
 static bool enable(Mod& mod, bool value) {
     if (!value) {
         for (const auto& dependent : mods) {
-            if (dependent.active && hasId(dependent.requires, mod.id)) {
+            if (dependent.active && needs(dependent, mod.id)) {
                 failure(mod, L10n::Key::RequiredBy, utf8(dependent.id));
                 return false;
             }
@@ -205,10 +222,20 @@ static bool enable(Mod& mod, bool value) {
         return true;
     }
     if (safeMode) { failure(mod, L10n::Key::SafeMode); return false; }
-    for (const auto& id : mod.requires) {
-        auto* dependency = findMod(id);
+    if (mod.invalidRequirements) { failure(mod, L10n::Key::InvalidRequirements); return false; }
+    if (mod.minimumLoader && (!loaderVersion || *loaderVersion < *mod.minimumLoader)) {
+        failure(mod, L10n::Key::LoaderRequired);
+        return false;
+    }
+    for (const auto& requirement : mod.requires) {
+        auto* dependency = findMod(requirement.id);
         if (!dependency || !dependency->active) {
-            failure(mod, L10n::Key::Dependency, utf8(id));
+            failure(mod, L10n::Key::Dependency, utf8(requirement.id));
+            return false;
+        }
+        if (requirement.minimum &&
+            (!dependency->parsedVersion || *dependency->parsedVersion < *requirement.minimum)) {
+            failure(mod, L10n::Key::VersionRequired, utf8(requirement.requirement));
             return false;
         }
     }
@@ -225,7 +252,7 @@ static bool enable(Mod& mod, bool value) {
             failure(mod, v1 || v2 ? L10n::Key::InvalidApi : L10n::Key::UnsupportedAbi);
             return false;
         }
-        mod.host2 = {sizeof(NeighborHostV2), 2, &mod, logMod, drawText, getSetting, queueGameTask};
+        mod.host2 = {sizeof(NeighborHostV2), 2, &mod, logMod, drawText, getSetting, queueGameTask, getPlayerPosition};
     }
     ModCallbackScope scope(mod);
     if ((!mod.api1.abi && !mod.api2.abi) || !safeEnable(mod)) {
@@ -234,6 +261,8 @@ static bool enable(Mod& mod, bool value) {
     }
     mod.contextBits = UINT32_MAX;
     mod.gameTaskFailed = false;
+    mod.frameCostMs = 0;
+    mod.measuredFrames = 0;
     mod.active = mod.enabled = true;
     saveMod(mod);
     logMod(&mod, "Enabled");
@@ -247,8 +276,8 @@ static void startMod(Mod& mod) {
         return;
     }
     mod.startState = 1;
-    for (const auto& id : mod.requires) {
-        if (auto* dependency = findMod(id)) startMod(*dependency);
+    for (const auto& requirement : mod.requires) {
+        if (auto* dependency = findMod(requirement.id)) startMod(*dependency);
     }
     if (mod.error != L10n::Key::Cycle) enable(mod, true);
     mod.startState = 2;
@@ -278,7 +307,8 @@ static void loadMods() {
     Mod builtin;
     builtin.id = L"CursorMenu";
     builtin.name = "CursorMenu";
-    builtin.version = "0.5.0";
+    builtin.version = SIMPLE_MODS_VERSION;
+    builtin.parsedVersion = loaderVersion;
     builtin.author = "Simple Mods";
     builtin.enabled = builtin.active = cursorEnabled;
     builtin.builtin = true;
@@ -300,9 +330,16 @@ static void loadMods() {
         mod.nameRu = utf8(ini(manifest, L"Mod", L"Name.ru"));
         mod.description = utf8(ini(manifest, L"Mod", L"Description"));
         mod.descriptionRu = utf8(ini(manifest, L"Mod", L"Description.ru"));
-        mod.version = utf8(ini(manifest, L"Mod", L"Version", L"1.0"));
+        const auto version = ini(manifest, L"Mod", L"Version", L"1.0");
+        mod.version = utf8(version);
+        mod.parsedVersion = Manifest::ParseVersion(version);
+        const auto minimum = ini(manifest, L"Mod", L"MinLoaderVersion");
+        if (!minimum.empty()) {
+            mod.minimumLoader = Manifest::ParseVersion(minimum);
+            mod.invalidRequirements = !mod.minimumLoader;
+        }
         mod.author = utf8(ini(manifest, L"Mod", L"Author"));
-        mod.requires = Manifest::Split(ini(manifest, L"Mod", L"Requires"), L',');
+        mod.requires = Manifest::ReadDependencies(ini(manifest, L"Mod", L"Requires"), mod.invalidRequirements);
         mod.conflicts = Manifest::Split(ini(manifest, L"Mod", L"Conflicts"), L',');
         mod.fields = Manifest::ReadSettings(manifest, root / L"mod-settings.ini", mod.id, mod.manifestWarning);
         mod.autoEnable = ini(cfg, L"Mods", mod.id.c_str(), L"0") == L"1";

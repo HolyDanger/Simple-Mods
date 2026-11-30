@@ -9,7 +9,8 @@ enum class Key {
     Disable, Enable, Description, Settings, Back, CursorDescription,
     DisableFailed, MissingDll, LoadFailed, UnsupportedAbi, InvalidApi,
     EnableFailed, FrameFailed, Dependency, RequiredBy, Conflict, Cycle, SafeMode,
-    SaveFailed, CallbackFailed, InvalidManifest, Reset, Count
+    SaveFailed, CallbackFailed, InvalidManifest, Reset, VersionRequired, LoaderRequired,
+    InvalidRequirements, CallbackCost, Count
 };
 inline const char* Text(Key key) {
     struct Entry { const char* en; const char* ru; };
@@ -37,7 +38,11 @@ inline const char* Text(Key key) {
         {"Could not save this setting.", "Не удалось сохранить настройку"},
         {"The mod's event callback failed.", "Ошибка в обработчике события мода"},
         {"Some mod settings could not be read.", "Часть настроек мода не удалось прочитать"},
-        {"Reset", "Сброс"}
+        {"Reset", "Сброс"},
+        {"Required mod version: ", "Нужна версия мода: "},
+        {"Requires a newer Simple Mods version.", "Нужна более новая версия Simple Mods"},
+        {"Invalid version requirement in mod.ini.", "Некорректное требование к версии в mod.ini"},
+        {"OnFrame average", "Среднее время OnFrame"}
     };
     static_assert(sizeof(entries) / sizeof(entries[0]) == static_cast<unsigned>(Key::Count));
     const auto index = static_cast<unsigned>(key);

@@ -88,9 +88,15 @@ static void ui(const NativeMenu& menu){
   }else if(settings && !m.fields.empty()){drawFields(d,m,rx,y+183*sc,sc);}
   else if(settings){txt(d,rx,y+191*sc,21*sc,IM_COL32_WHITE,L10n::Text(L10n::Key::NoSettings));}
   else {
-   d->PushClipRect({rx,y+185*sc},{rx+535*sc,y+365*sc});
+   d->PushClipRect({rx,y+185*sc},{rx+535*sc,y+(m.measuredFrames?325:365)*sc});
    d->AddText(font,23*sc,{rx,y+188*sc},IM_COL32_WHITE,m.builtin?L10n::Text(L10n::Key::CursorDescription):localized(m.description,m.descriptionRu).c_str(),nullptr,535*sc);
    d->PopClipRect();
+   if(m.measuredFrames){
+    char cost[64];
+    snprintf(cost,sizeof(cost),"%.3f ms",m.frameCostMs);
+    const std::string label=std::string(L10n::Text(L10n::Key::CallbackCost))+" · "+cost;
+    txt(d,rx,y+334*sc,17*sc,IM_COL32(221,216,207,255),label.c_str());
+   }
   }
   auto errorKey=m.error;
   if(errorKey==L10n::Key::None && !m.builtin && safeMode)errorKey=L10n::Key::SafeMode;

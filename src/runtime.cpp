@@ -38,9 +38,14 @@ struct Mod {
     L10n::Key error = L10n::Key::None;
     fs::path dir;
     std::vector<Manifest::Setting> fields;
-    std::vector<std::wstring> requires, conflicts;
+    std::vector<Manifest::Dependency> requires;
+    std::vector<std::wstring> conflicts;
+    std::optional<Manifest::Version> minimumLoader, parsedVersion;
+    bool invalidRequirements = false;
     bool enabled = false, builtin = false, active = false, autoEnable = false, manifestWarning = false;
     bool gameTaskFailed = false;
+    double frameCostMs = 0;
+    uint64_t measuredFrames = 0;
     int startState = 0;
     uint32_t contextBits = UINT32_MAX;
     HMODULE dll = nullptr;
@@ -138,10 +143,17 @@ static void dispatchModCallbacks(const NativeMenu& menu, const NeighborFrameV1* 
                 continue;
             }
         }
-        if (!frame) continue;
+        if (!frame || !(mod.api1.OnFrame || mod.api2.OnFrame)) continue;
+        const bool measure = open.load();
+        const auto start = measure ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
         drawingModFrame = true;
         const bool ok = safeFrame(mod, frame);
         drawingModFrame = false;
+        if (measure) {
+            const auto ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+            const double alpha = mod.measuredFrames++ ? .05 : 1;
+            mod.frameCostMs += (ms - mod.frameCostMs) * alpha;
+        }
         if (!ok) disableMod(mod, L10n::Key::FrameFailed);
     }
 }
@@ -214,7 +226,7 @@ static HRESULT WINAPI present(IDXGISwapChain*s,UINT sync,UINT flags){
 }
 static HRESULT WINAPI resize(IDXGISwapChain*s,UINT n,UINT w,UINT h,DXGI_FORMAT fmt,UINT flags){std::unique_lock<std::recursive_mutex>guard(uiLock);if(target){target->Release();target=nullptr;}guard.unlock();return originalResize(s,n,w,h,fmt,flags);}
 DWORD WINAPI StartRuntime(void*){
- wchar_t path[MAX_PATH]{};GetModuleFileNameW(gModule,path,MAX_PATH);root=fs::path(path).parent_path()/L"SimpleMods";std::error_code ec;fs::create_directories(root,ec);initialLanguage();Log("Simple Mods 0.5 starting (ABI 1 and 2).");loadMods();
+ wchar_t path[MAX_PATH]{};GetModuleFileNameW(gModule,path,MAX_PATH);root=fs::path(path).parent_path()/L"SimpleMods";std::error_code ec;fs::create_directories(root,ec);initialLanguage();Log("Simple Mods " SIMPLE_MODS_VERSION " starting (ABI 1 and 2).");loadMods();
  if(MH_Initialize()!=MH_OK){Log("MinHook initialization failed");return 1;}
  WNDCLASSW wc{};wc.lpfnWndProc=DefWindowProcW;wc.hInstance=gModule;wc.lpszClassName=L"NeighborModsProbe";RegisterClassW(&wc);HWND dummy=CreateWindowW(wc.lpszClassName,L"",WS_OVERLAPPEDWINDOW,0,0,64,64,nullptr,nullptr,gModule,nullptr);
  DXGI_SWAP_CHAIN_DESC desc{};desc.BufferCount=1;desc.BufferDesc.Format=DXGI_FORMAT_R8G8B8A8_UNORM;desc.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;desc.OutputWindow=dummy;desc.SampleDesc.Count=1;desc.Windowed=TRUE;desc.SwapEffect=DXGI_SWAP_EFFECT_DISCARD;IDXGISwapChain*chain=nullptr;ID3D11Device*dev=nullptr;ID3D11DeviceContext*ctx=nullptr;
