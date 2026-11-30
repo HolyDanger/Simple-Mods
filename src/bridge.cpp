@@ -319,9 +319,7 @@ static U playerCamera() {
     const auto controller = playerController();
     if (!controller) return 0;
     const auto pawn = prop(controller, "Pawn");
-    const auto manager = prop(controller, "PlayerCameraManager");
-    if (!valid(pawn) || !valid(manager) || objectResult(manager, "GetViewTarget") != pawn)
-        return 0;
+    if (!valid(pawn) || objectResult(controller, "GetViewTarget") != pawn) return 0;
     const auto component = fn(pawn, "GetComponentByClass");
     struct ComponentParams { U componentClass, result; } params{cameraComponentClass, 0};
     if (!parameterIs(component, "ComponentClass", 0, sizeof(U)) ||
@@ -354,8 +352,10 @@ static void updatePlayerFov() {
     lastCheck = lastUpdate;
     const auto camera = requested != 0.0f ? playerCamera() : 0;
     if (adjustedCamera && (camera != adjustedCamera || !valid(adjustedCamera))) {
-        if (valid(adjustedCamera) && read<float>(adjustedCamera + adjustedOffset) == lastApplied)
-            setCameraFov(adjustedCamera, previousFov);
+        if (valid(adjustedCamera) && read<float>(adjustedCamera + adjustedOffset) == lastApplied &&
+            setCameraFov(adjustedCamera, previousFov) &&
+            read<float>(adjustedCamera + adjustedOffset) == previousFov && logMessage)
+            logMessage("Player camera FOV restored.");
         adjustedCamera = 0;
     }
     if (!camera) return;
@@ -364,7 +364,7 @@ static void updatePlayerFov() {
     const float current = read<float>(camera + fovOffset);
     if (!std::isfinite(current) || current <= 0.0f || current >= 180.0f || current == requested)
         return;
-    if (!setCameraFov(camera, requested)) return;
+    if (!setCameraFov(camera, requested) || read<float>(camera + fovOffset) != requested) return;
     if (!adjustedCamera || current != lastApplied) previousFov = current;
     if (logMessage && (camera != adjustedCamera || requested != lastApplied)) {
         char message[96];
