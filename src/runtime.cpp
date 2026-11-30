@@ -29,6 +29,7 @@ static ID3D11Device* device=nullptr;static ID3D11DeviceContext* context=nullptr;
 static bool initialized=false,modsSelected=false,settings=false,cursorEnabled=true,mouseMode=true;
 static std::atomic<bool> open=false;
 static int activeMod=0,hoveredNative=-1,modListTop=0;
+static int sliderDragField=-1, sliderDragValue=0;
 static double frameMs=0;static ImFont* font=nullptr;static ImFont* nativeFont=nullptr;
 using Present=HRESULT(WINAPI*)(IDXGISwapChain*,UINT,UINT);static Present originalPresent=nullptr;
 using Resize=HRESULT(WINAPI*)(IDXGISwapChain*,UINT,UINT,UINT,DXGI_FORMAT,UINT);static Resize originalResize=nullptr;
@@ -74,6 +75,7 @@ void Log(const char* s){std::lock_guard<std::mutex>g(logLock);if(root.empty())re
 static void openSettings(bool show) {
     settings = show;
     fieldIndex = fieldTop = 0;
+    sliderDragField = -1;
 }
 
 static void toggleOpen() {
@@ -161,14 +163,16 @@ static LRESULT CALLBACK wndProc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
  std::unique_lock<std::recursive_mutex> guard(uiLock);
  auto menu=Bridge::Snapshot(false);
  if(initialized&&(open||menu.visible))ImGui_ImplWin32_WndProcHandler(w,msg,wp,lp);
- if(msg==WM_KEYDOWN&&!(lp&(1LL<<30))){
+ const bool repeatSliderStep = open && settings && (wp==VK_LEFT||wp==VK_RIGHT) &&
+     !mods[activeMod].fields.empty() && mods[activeMod].fields[fieldIndex].kind == Manifest::Kind::Slider;
+ if(msg==WM_KEYDOWN&&(!(lp&(1LL<<30))||repeatSliderStep)){
   if(wp==VK_F6&&!menu.capture){toggleOpen();return 0;}
   if(open){managerKey(wp);return 0;}
   if(menu.visible&&menu.main){if(menu.frontend){if(wp==VK_RETURN&&menu.selected==menu.modIndex){toggleOpen();return 0;}}else{if(!modsSelected&&((wp==VK_DOWN&&menu.selected==5)||(wp==VK_UP&&menu.selected==6))){modsSelected=true;Bridge::SetModFocus(true);return 0;}if(modsSelected){if(wp==VK_UP||wp==VK_DOWN){modsSelected=false;Bridge::SetModFocus(false);Bridge::Select(wp==VK_UP?5:6,false);return 0;}if(wp==VK_RETURN){toggleOpen();return 0;}}}}
  }
  if(open&&(msg>=WM_KEYFIRST&&msg<=WM_KEYLAST||msg>=WM_MOUSEFIRST&&msg<=WM_MOUSELAST||msg==WM_INPUT))return 0;
  if(cursorEnabled&&mouseMode&&menu.visible&&!menu.capture&&(msg==WM_LBUTTONDOWN||msg==WM_LBUTTONUP||msg==WM_RBUTTONDOWN||msg==WM_RBUTTONUP))return 0;
- if(msg==WM_KILLFOCUS){hoveredNative=-1;}
+ if(msg==WM_KILLFOCUS){hoveredNative=-1;sliderDragField=-1;}
  guard.unlock();return CallWindowProcW(oldWndProc,w,msg,wp,lp);
 }
 static void quad(ImDrawList*d,float x,float y,float w,float h,ImU32 color,float slant=12){d->AddQuadFilled({x+slant,y},{x+w,y+4},{x+w-slant,y+h},{x,y+h-5},color);}

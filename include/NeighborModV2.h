@@ -28,6 +28,7 @@ struct NeighborHostV2 {
     int (*GetSetting)(void* mod, const char* key, int32_t* value);
     int (*QueueGameTask)(void* mod, NeighborGameTask task, void* data);
     int (*GetPlayerPosition)(void* mod, NeighborPosition* position);
+    int (*SetPlayerFovOverride)(void* mod, float degrees);
 };
 
 struct NeighborModV2 {

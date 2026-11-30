@@ -2,11 +2,43 @@ static const std::string& localized(const std::string& en, const std::string& ru
  return L10n::russian && !ru.empty() ? ru : en;
 }
 
+static void drawSlider(ImDrawList* draw, Mod& mod, Manifest::Setting& field, int index,
+                       float x, float y, float scale) {
+ const float left = x + 240 * scale, right = x + 405 * scale;
+ const float center = y + 19 * scale;
+ const auto& io = ImGui::GetIO();
+ const bool over = hit(left - 7 * scale, y, right - left + 14 * scale, 38 * scale);
+ if (over && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+  sliderDragField = index;
+  sliderDragValue = field.value;
+ }
+ const double span = static_cast<double>(field.max) - field.min;
+ if (sliderDragField == index) {
+  if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+   const float t = std::clamp((io.MousePos.x - left) / (right - left), 0.0f, 1.0f);
+   sliderDragValue = static_cast<int>(std::round(field.min + span * t));
+  } else {
+   sliderDragField = -1;
+   changeSetting(mod, field, sliderDragValue);
+  }
+ }
+ const int value = sliderDragField == index ? sliderDragValue : field.value;
+ const float thumb = left + (right - left) * static_cast<float>((value - static_cast<double>(field.min)) / span);
+ draw->AddLine({left, center}, {right, center}, IM_COL32(152,147,139,255), 5 * scale);
+ draw->AddLine({left, center}, {thumb, center}, IM_COL32(244,240,231,255), 5 * scale);
+ draw->AddQuadFilled({thumb, center - 9 * scale}, {thumb + 8 * scale, center},
+                     {thumb, center + 9 * scale}, {thumb - 8 * scale, center}, IM_COL32_WHITE);
+ draw->PushClipRect({x + 416 * scale, y}, {x + 468 * scale, y + 40 * scale});
+ const auto text = std::to_string(value);
+ txt(draw, x + 420 * scale, y + 8 * scale, 19 * scale, IM_COL32_WHITE, text.c_str());
+ draw->PopClipRect();
+}
+
 static void drawFields(ImDrawList* draw, Mod& mod, float x, float y, float scale) {
  const int count = static_cast<int>(mod.fields.size());
  const int rows = 4;
  auto& io = ImGui::GetIO();
- if (hit(x, y, 535 * scale, 182 * scale) && io.MouseWheel != 0)
+ if (sliderDragField < 0 && hit(x, y, 535 * scale, 182 * scale) && io.MouseWheel != 0)
   fieldIndex = std::clamp(fieldIndex + (io.MouseWheel > 0 ? -1 : 1), 0, count - 1);
  fieldTop = std::clamp(fieldTop, std::max(0, fieldIndex - rows + 1), fieldIndex);
  for (int i = fieldTop; i < std::min(count, fieldTop + rows); ++i) {
@@ -18,6 +50,12 @@ static void drawFields(ImDrawList* draw, Mod& mod, float x, float y, float scale
   draw->PushClipRect({x, row}, {x + 230 * scale, row + 40 * scale});
   txt(draw, x + 12 * scale, row + 8 * scale, 20 * scale, IM_COL32_WHITE, label.c_str());
   draw->PopClipRect();
+  if (field.kind == Manifest::Kind::Slider) {
+   drawSlider(draw, mod, field, i, x, row, scale);
+   if (button(draw, x + 469 * scale, row, 67 * scale, 38 * scale, L10n::Text(L10n::Key::Reset)))
+    changeSetting(mod, field, field.fallback);
+   continue;
+  }
   if (button(draw, x + 232 * scale, row, 42 * scale, 38 * scale, "-")) adjustSetting(mod, field, -1);
   if (button(draw, x + 425 * scale, row, 42 * scale, 38 * scale, "+")) adjustSetting(mod, field, 1);
   if (button(draw, x + 469 * scale, row, 67 * scale, 38 * scale, L10n::Text(L10n::Key::Reset)))

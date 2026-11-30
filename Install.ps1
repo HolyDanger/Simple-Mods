@@ -1,4 +1,4 @@
-﻿param([string]$GamePath, [switch]$Remove)
+param([string]$GamePath, [switch]$Remove)
 $ErrorActionPreference = 'Stop'
 $russian = [Globalization.CultureInfo]::CurrentUICulture.TwoLetterISOLanguageName -eq 'ru'
 function Text([string]$English, [string]$Russian) { if ($russian) { $Russian } else { $English } }
@@ -46,13 +46,19 @@ try {
         if ((Get-FileHash -LiteralPath $gameExe -Algorithm SHA256).Hash -ne $expectedGameHash) {
             throw (Text 'This installer supports only the GOG build of Hello Neighbor listed in the README.' 'Эта версия установщика рассчитана на GOG-сборку Hello Neighbor, указанную в README.')
         }
-        New-Item -ItemType Directory -Force -Path (Join-Path $stateDir 'mods') | Out-Null
-        Copy-Item -LiteralPath $source -Destination $target -Force
+        $modsDir = Join-Path $stateDir 'mods'
+        New-Item -ItemType Directory -Force -Path $modsDir | Out-Null
+        $fovSource = Join-Path $PSScriptRoot 'payload/mods/FovMod'
+        $fovTarget = Join-Path $modsDir 'FovMod'
+        if ((Test-Path -LiteralPath $fovSource -PathType Container) -and -not (Test-Path -LiteralPath $fovTarget)) {
+            Copy-Item -LiteralPath $fovSource -Destination $fovTarget -Recurse
+        }
         $settingsPath = Join-Path $stateDir 'settings.ini'
         if (-not (Test-Path -LiteralPath $settingsPath)) {
             Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'payload\settings.ini') -Destination $settingsPath
         }
-        @{ product='SimpleMods'; version='0.6.0'; sha256=$sourceHash } |
+        Copy-Item -LiteralPath $source -Destination $target -Force
+        @{ product='SimpleMods'; version='0.7.0'; sha256=$sourceHash } |
             ConvertTo-Json | Set-Content -LiteralPath $receiptPath -Encoding UTF8
         Write-Host (Text 'Simple Mods is installed. Start the game as usual.' 'Simple Mods установлен. Запустите игру обычным способом.')
     }

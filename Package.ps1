@@ -14,6 +14,11 @@ foreach ($name in @('payload','SDK','licenses')) {
 }
 Copy-Item -LiteralPath 'build/Release/xinput1_3.dll' -Destination (Join-Path $stage 'payload/xinput1_3.dll') -Force
 Copy-Item -LiteralPath 'include/NeighborModV2.h' -Destination (Join-Path $stage 'SDK')
+$fov = Join-Path $stage 'payload/mods/FovMod'
+New-Item -ItemType Directory -Path $fov | Out-Null
+Copy-Item -LiteralPath 'build/Release/FovMod.dll' -Destination (Join-Path $fov 'mod.dll')
+Get-Content -LiteralPath 'Mods/FovMod/mod.ini' -Raw -Encoding UTF8 |
+    Set-Content -LiteralPath (Join-Path $fov 'mod.ini') -Encoding Unicode -NoNewline
 $archive = Join-Path $PSScriptRoot ("dist/Simple-Mods-" + $version + ".zip")
 Compress-Archive -Path ($stage + '/*') -DestinationPath $archive
 Write-Output $archive

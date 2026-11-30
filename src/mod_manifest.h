@@ -95,7 +95,7 @@ inline std::vector<Dependency> ReadDependencies(const std::wstring& value, bool&
     return result;
 }
 
-enum class Kind { Toggle, Integer, Choice };
+enum class Kind { Toggle, Integer, Choice, Slider };
 
 struct Setting {
     std::wstring key, label, labelRu;
@@ -125,11 +125,11 @@ inline std::vector<Setting> ReadSettings(const fs::path& file, const fs::path& v
         if (type == L"Bool") {
             setting.kind = Kind::Toggle;
             setting.max = 1;
-        } else if (type == L"Int") {
+        } else if (type == L"Int" || type == L"Slider") {
             const auto min = Integer(Read(file, path.c_str(), L"Min"));
             const auto max = Integer(Read(file, path.c_str(), L"Max"));
             if (!min || !max || *min >= *max) { invalid = true; continue; }
-            setting.kind = Kind::Integer;
+            setting.kind = type == L"Slider" ? Kind::Slider : Kind::Integer;
             setting.min = *min;
             setting.max = *max;
         } else if (type == L"Choice") {

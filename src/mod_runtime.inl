@@ -25,6 +25,7 @@ static std::deque<GameTask> gameTasks;
 static std::atomic<bool> haveGameTasks = false;
 static thread_local Mod* callbackOwner = nullptr;
 static thread_local bool executingGameTask = false;
+static Mod* playerFovOwner = nullptr;
 
 struct ModCallbackScope {
     Mod* previous;
@@ -63,6 +64,19 @@ static int queueGameTask(void* context, NeighborGameTask task, void* data) {
 static int getPlayerPosition(void* context, NeighborPosition* position) {
     if (!executingGameTask || !context || context != callbackOwner || !position) return 0;
     return Bridge::GetPlayerPosition(*position) ? 1 : 0;
+}
+
+static int setPlayerFovOverride(void* context, float degrees) {
+    if (!context || context != callbackOwner || !std::isfinite(degrees) ||
+        (playerFovOwner && playerFovOwner != context)) return 0;
+    if (degrees == 0.0f) {
+        playerFovOwner = nullptr;
+    } else {
+        if (degrees < 5.0f || degrees > 170.0f) return 0;
+        playerFovOwner = static_cast<Mod*>(context);
+    }
+    Bridge::SetPlayerFovOverride(degrees);
+    return 1;
 }
 
 static bool runGameTask(const GameTask& task) {
@@ -189,6 +203,7 @@ static void disableMod(Mod& mod, L10n::Key error = L10n::Key::None) {
     } else {
         ModCallbackScope scope(mod);
         if (!safeDisable(mod)) failure(mod, L10n::Key::DisableFailed);
+        if (playerFovOwner == &mod) setPlayerFovOverride(&mod, 0.0f);
         if (error != L10n::Key::None) failure(mod, error);
         saveMod(mod);
     }
@@ -252,10 +267,12 @@ static bool enable(Mod& mod, bool value) {
             failure(mod, v1 || v2 ? L10n::Key::InvalidApi : L10n::Key::UnsupportedAbi);
             return false;
         }
-        mod.host2 = {sizeof(NeighborHostV2), 2, &mod, logMod, drawText, getSetting, queueGameTask, getPlayerPosition};
+        mod.host2 = {sizeof(NeighborHostV2), 2, &mod, logMod, drawText, getSetting,
+                     queueGameTask, getPlayerPosition, setPlayerFovOverride};
     }
     ModCallbackScope scope(mod);
     if ((!mod.api1.abi && !mod.api2.abi) || !safeEnable(mod)) {
+        if (playerFovOwner == &mod) setPlayerFovOverride(&mod, 0.0f);
         failure(mod, L10n::Key::EnableFailed);
         return false;
     }

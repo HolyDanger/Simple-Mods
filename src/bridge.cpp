@@ -55,6 +55,9 @@ void cursor(U m,bool enable){
 }
 thread_local bool nested=false; ULONGLONG lastUpdate=0;
 static std::atomic<DWORD> gameThread=0;
+static std::atomic<float> requestedPlayerFov=0.0f;
+static U cameraComponentClass=0;
+static void updatePlayerFov();
 struct Translation { U widget; float value[2]; };
 U layoutMenu=0;std::vector<Translation> moved;
 U pauseModButton=0,pauseModOwner=0,pauseModText=0,frontLabel=0;
@@ -281,24 +284,105 @@ void __fastcall hook(U self,U function,void* params){
     lastUpdate=now;
     update();
     RunModGameTasks();
+    updatePlayerFov();
     nested=false;
 }
 bool HasGameThread(){return gameThread.load(std::memory_order_relaxed)!=0;}
+static bool parameterIs(U function, const char* name, int offset, int size) {
+    const auto parameter = field(function, name);
+    return parameter && read<int>(parameter + 0x44) == offset &&
+           read<int>(parameter + 0x34) == size;
+}
+
+static U objectResult(U instance, const char* function) {
+    const auto method = fn(instance, function);
+    if (!parameterIs(method, "ReturnValue", 0, sizeof(U))) return 0;
+    U value = 0;
+    original(instance, method, &value);
+    return valid(value) ? value : 0;
+}
+
+static U playerController() {
+    if (!valid(menu) || displayed(startMenu)) return 0;
+    return objectResult(menu, "GetOwningPlayer");
+}
+
+static bool setCameraFov(U camera, float degrees) {
+    const auto method = fn(camera, "SetFieldOfView");
+    if (!parameterIs(method, "InFieldOfView", 0, sizeof(float))) return false;
+    original(camera, method, &degrees);
+    return true;
+}
+
+static U playerCamera() {
+    if (!cameraComponentClass) return 0;
+    const auto controller = playerController();
+    if (!controller) return 0;
+    const auto pawn = prop(controller, "Pawn");
+    const auto manager = prop(controller, "PlayerCameraManager");
+    if (!valid(pawn) || !valid(manager) || objectResult(manager, "GetViewTarget") != pawn)
+        return 0;
+    const auto component = fn(pawn, "GetComponentByClass");
+    struct ComponentParams { U componentClass, result; } params{cameraComponentClass, 0};
+    if (!parameterIs(component, "ComponentClass", 0, sizeof(U)) ||
+        !parameterIs(component, "ReturnValue", sizeof(U), sizeof(U))) return 0;
+    original(pawn, component, &params);
+    if (!valid(params.result)) return 0;
+    const auto isActive = fn(params.result, "IsActive");
+    if (!parameterIs(isActive, "ReturnValue", 0, sizeof(uint8_t))) return 0;
+    uint8_t active = 0;
+    original(params.result, isActive, &active);
+    return active ? params.result : 0;
+}
+
+void SetPlayerFovOverride(float degrees) {
+    requestedPlayerFov.store(degrees, std::memory_order_relaxed);
+}
+
+static void updatePlayerFov() {
+    static U adjustedCamera = 0;
+    static int adjustedOffset = -1;
+    static float previousFov = 0.0f, lastApplied = 0.0f, lastRequest = 0.0f;
+    static ULONGLONG lastCheck = 0;
+    const float requested = requestedPlayerFov.load(std::memory_order_relaxed);
+    if (requested == 0.0f && !adjustedCamera) {
+        lastRequest = 0.0f;
+        return;
+    }
+    if (requested == lastRequest && lastUpdate - lastCheck < 200) return;
+    lastRequest = requested;
+    lastCheck = lastUpdate;
+    const auto camera = requested != 0.0f ? playerCamera() : 0;
+    if (adjustedCamera && (camera != adjustedCamera || !valid(adjustedCamera))) {
+        if (valid(adjustedCamera) && read<float>(adjustedCamera + adjustedOffset) == lastApplied)
+            setCameraFov(adjustedCamera, previousFov);
+        adjustedCamera = 0;
+    }
+    if (!camera) return;
+    const int fovOffset = offset(camera, "FieldOfView");
+    if (fovOffset < 0) return;
+    const float current = read<float>(camera + fovOffset);
+    if (!std::isfinite(current) || current <= 0.0f || current >= 180.0f || current == requested)
+        return;
+    if (!setCameraFov(camera, requested)) return;
+    if (!adjustedCamera || current != lastApplied) previousFov = current;
+    if (logMessage && (camera != adjustedCamera || requested != lastApplied)) {
+        char message[96];
+        sprintf_s(message, "Player camera FOV %.1f -> %.1f degrees.", current, requested);
+        logMessage(message);
+    }
+    adjustedCamera = camera;
+    adjustedOffset = fovOffset;
+    lastApplied = requested;
+}
+
 bool GetPlayerPosition(NeighborPosition& position){
-    if(GetCurrentThreadId()!=gameThread.load(std::memory_order_relaxed) || !valid(menu) ||
-       displayed(startMenu))return false;
-    const auto owner=fn(menu,"GetOwningPlayer");
-    const auto ownerResult=field(owner,"ReturnValue");
-    if(!ownerResult || po(owner,"ReturnValue")!=0 || read<int>(ownerResult+0x34)!=sizeof(U))return false;
-    U controller=0;
-    original(menu,owner,&controller);
-    if(!valid(controller))return false;
-    const auto pawn=prop(controller,"Pawn");
+    if(GetCurrentThreadId()!=gameThread.load(std::memory_order_relaxed))return false;
+    const auto controller=playerController();
+    const auto pawn=controller ? prop(controller,"Pawn") : 0;
     if(!valid(pawn))return false;
     const auto location=fn(pawn,"K2_GetActorLocation");
-    const auto locationResult=field(location,"ReturnValue");
-    if(!locationResult || po(location,"ReturnValue")!=0 ||
-       read<int>(locationResult+0x34)!=sizeof(NeighborPosition))return false;
+    if(!parameterIs(location,"ReturnValue",0,sizeof(NeighborPosition)))return false;
     NeighborPosition candidate{};
     original(pawn,location,&candidate);
     if(!std::isfinite(candidate.x) || !std::isfinite(candidate.y) || !std::isfinite(candidate.z))return false;
@@ -310,7 +394,8 @@ bool Init(void(*logger)(const char*)){
     if(nt->FileHeader.TimeDateStamp!=1545572128||nt->OptionalHeader.SizeOfImage!=55848960){logger("Native menu: unsupported executable profile; F6 manager remains available.");return false;}
     names=read<U>(base+0x30db2d0);objects=read<U>(base+0x30e3f88);objectCount=read<int>(base+0x30e3f88+20);
     if(name(0)!="None"||name(1)!="ByteProperty"||objectCount<1000||objectCount>2000000){logger("Native menu: object validation failed.");return false;}
-    for(int i=0;i<objectCount;i++){U o=object(i);auto n=objectName(o),type=objectName(read<U>(o+16));if(n=="Default__SlateBlueprintLibrary")slate=o;if(n=="Default__GameplayStatics")gameplay=o;if(n=="Default__KismetTextLibrary")textLib=o;if(n=="Button"&&type=="Class")buttonClass=o;if(n=="TextBlock"&&type=="Class")textClass=o;if(n=="Spacer"&&type=="Class")spacerClass=o;if(n=="BPW_MenuPause_C"&&type=="WidgetBlueprintGeneratedClass")menuClass=o;if(n=="BPW_StartGame_C"&&type=="WidgetBlueprintGeneratedClass")startClass=o;if(read<U>(o+16)==menuClass&&valid(o)&&prop(o,"GameInstance"))menu=o;if(read<U>(o+16)==startClass&&valid(o)&&prop(o,"GameInstance"))startMenu=o;}
+    cameraComponentClass=0;
+    for(int i=0;i<objectCount;i++){U o=object(i);auto n=objectName(o),type=objectName(read<U>(o+16));if(n=="Default__SlateBlueprintLibrary")slate=o;if(n=="Default__GameplayStatics")gameplay=o;if(n=="Default__KismetTextLibrary")textLib=o;if(n=="Button"&&type=="Class")buttonClass=o;if(n=="TextBlock"&&type=="Class")textClass=o;if(n=="Spacer"&&type=="Class")spacerClass=o;if(n=="CameraComponent"&&type=="Class")cameraComponentClass=o;if(n=="BPW_MenuPause_C"&&type=="WidgetBlueprintGeneratedClass")menuClass=o;if(n=="BPW_StartGame_C"&&type=="WidgetBlueprintGeneratedClass")startClass=o;if(read<U>(o+16)==menuClass&&valid(o)&&prop(o,"GameInstance"))menu=o;if(read<U>(o+16)==startClass&&valid(o)&&prop(o,"GameInstance"))startMenu=o;}
     int total=read<int>(names+1024);for(int i=0;i<total;i++){auto n=name(i);if(n=="BPW_RequestYesNo_C"||n=="BPW_RequestQuit_C"||n=="BPW_RequestRestartAct_C")popupNames.insert(i);if(n=="BPW_EnterKey_C")inputPopupName=i;}
     unsigned char sig[]={0x40,0x55,0x56,0x57,0x41,0x54,0x41,0x55,0x41,0x56,0x41,0x57};unsigned char got[sizeof sig]{};
     if(!menuClass)return false;

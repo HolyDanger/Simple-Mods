@@ -53,7 +53,7 @@ static void frame(const NeighborFrameV1* frame) {
     if (!showLabel || !frame->managerOpen) return;
     host->DrawText(24, 24, static_cast<float>(fontSize), color == 1 ? 0xff78dcff : 0xffffffff,
                    russian ? "Пример мода" : "Example mod");
-    if (host->size < sizeof(NeighborHostV2) || !host->GetPlayerPosition) return;
+    if (host->size < offsetof(NeighborHostV2, SetPlayerFovOverride) || !host->GetPlayerPosition) return;
     secondsUntilQuery -= frame->deltaSeconds;
     if (secondsUntilQuery <= 0) {
         host->QueueGameTask(host->mod, queryPosition, nullptr);

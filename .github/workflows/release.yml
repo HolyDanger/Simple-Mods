@@ -65,6 +65,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Manifest test failed.' }
           ./build/Release/ModContractV2Test.exe (Resolve-Path './build/Release/ExampleModV2.dll').Path
           if ($LASTEXITCODE -ne 0) { throw 'SDK 2 test failed.' }
+          ./build/Release/FovModTest.exe (Resolve-Path './build/Release/FovMod.dll').Path
+          if ($LASTEXITCODE -ne 0) { throw 'Fov Mod test failed.' }
       - name: Package and publish
         shell: pwsh
         env:
