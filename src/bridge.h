@@ -12,6 +12,7 @@ extern std::atomic<bool> compatible, mouseEnabled, managerOpen;
 bool Init(void (*logger)(const char*));
 bool HasGameThread();
 bool GetPlayerPosition(NeighborPosition& position);
+bool GetNeighborPosition(NeighborPosition& position);
 void SetPlayerFovOverride(float degrees);
 NativeMenu Snapshot(bool includeButtons = true);
 void Select(int index, bool activate);

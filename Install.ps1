@@ -58,7 +58,7 @@ try {
             Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'payload\settings.ini') -Destination $settingsPath
         }
         Copy-Item -LiteralPath $source -Destination $target -Force
-        @{ product='SimpleMods'; version='0.7.1'; sha256=$sourceHash } |
+        @{ product='SimpleMods'; version='0.8.0'; sha256=$sourceHash } |
             ConvertTo-Json | Set-Content -LiteralPath $receiptPath -Encoding UTF8
         Write-Host (Text 'Simple Mods is installed. Start the game as usual.' 'Simple Mods установлен. Запустите игру обычным способом.')
     }

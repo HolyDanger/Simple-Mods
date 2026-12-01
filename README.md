@@ -6,7 +6,7 @@ A native mod loader for **Hello Neighbor on Windows x64**. It adds a mod manager
 
 ## Download and install
 
-Download [Simple Mods 0.7.1](https://github.com/HolyDanger/Simple-Mods/releases/download/v0.7.1/Simple-Mods-0.7.1.zip), extract the ZIP and run `Install.cmd` with the game closed. Select the folder containing `HelloNeighbor.exe`, then launch the game as usual. Open the Mods entry after Settings or press **F6**. In a Russian game menu the entry is «Моды».
+Download [Simple Mods 0.8.0](https://github.com/HolyDanger/Simple-Mods/releases/download/v0.8.0/Simple-Mods-0.8.0.zip), extract the ZIP and run `Install.cmd` with the game closed. Select the folder containing `HelloNeighbor.exe`, then launch the game as usual. Open the Mods entry after Settings or press **F6**. In a Russian game menu the entry is «Моды».
 
 The installer includes **Fov Mod**. Enable it and open its settings to adjust the player camera. The slider saves values from 5 to 300 and caps the camera at 170°.
 

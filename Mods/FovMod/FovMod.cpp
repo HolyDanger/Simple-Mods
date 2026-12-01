@@ -1,5 +1,6 @@
 #include "NeighborModV2.h"
 #include <algorithm>
+#include <cstddef>
 
 static const NeighborHostV2* host = nullptr;
 
@@ -10,7 +11,7 @@ static int applyFov(const NeighborHostV2* api) {
 }
 
 static int enable(const NeighborHostV2* api) {
-    if (!api || api->size < sizeof(NeighborHostV2) || api->abi != 2 ||
+    if (!api || api->size < offsetof(NeighborHostV2, GetNeighborPosition) || api->abi != 2 ||
         !api->GetSetting || !api->SetPlayerFovOverride || !applyFov(api)) return 0;
     host = api;
     return 1;

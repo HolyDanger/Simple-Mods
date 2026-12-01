@@ -10,8 +10,11 @@ static bool russian = false;
 static bool queued = false;
 static bool positionAvailable = false;
 static bool loggedPosition = false;
+static bool neighborPositionAvailable = false;
+static bool loggedNeighborPosition = false;
 static float secondsUntilQuery = 0;
 static NeighborPosition position{};
+static NeighborPosition neighborPosition{};
 
 static void gameTask(void*) {
     host->Log(host->mod, "Game-thread callback completed");
@@ -22,6 +25,13 @@ static void queryPosition(void*) {
     if (positionAvailable && !loggedPosition) {
         host->Log(host->mod, "Player position read successfully");
         loggedPosition = true;
+    }
+    if (host->size >= sizeof(NeighborHostV2) && host->GetNeighborPosition) {
+        neighborPositionAvailable = host->GetNeighborPosition(host->mod, &neighborPosition) != 0;
+        if (neighborPositionAvailable && !loggedNeighborPosition) {
+            host->Log(host->mod, "Neighbor position read successfully");
+            loggedNeighborPosition = true;
+        }
     }
 }
 
@@ -36,6 +46,7 @@ static int enable(const NeighborHostV2* api) {
     host = api;
     queued = false;
     positionAvailable = loggedPosition = false;
+    neighborPositionAvailable = loggedNeighborPosition = false;
     secondsUntilQuery = 0;
     readSettings();
     host->Log(host->mod, "SDK example enabled");
@@ -64,6 +75,12 @@ static void frame(const NeighborFrameV1* frame) {
         std::snprintf(coordinates, sizeof(coordinates), "X %.0f   Y %.0f   Z %.0f",
                       position.x, position.y, position.z);
         host->DrawText(24, 28.0f + fontSize, static_cast<float>(fontSize), 0xffffffff, coordinates);
+    }
+    if (neighborPositionAvailable) {
+        char coordinates[128];
+        std::snprintf(coordinates, sizeof(coordinates), "%s   X %.0f   Y %.0f   Z %.0f",
+                      russian ? "Сосед" : "Neighbor", neighborPosition.x, neighborPosition.y, neighborPosition.z);
+        host->DrawText(24, 32.0f + 2.0f * fontSize, static_cast<float>(fontSize), 0xffffffff, coordinates);
     }
 }
 

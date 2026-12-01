@@ -57,6 +57,7 @@ thread_local bool nested=false; ULONGLONG lastUpdate=0;
 static std::atomic<DWORD> gameThread=0;
 static std::atomic<float> requestedPlayerFov=0.0f;
 static U cameraComponentClass=0;
+static U sosedDefault=0;
 static void updatePlayerFov();
 struct Translation { U widget; float value[2]; };
 U layoutMenu=0;std::vector<Translation> moved;
@@ -376,26 +377,72 @@ static void updatePlayerFov() {
     lastApplied = requested;
 }
 
-bool GetPlayerPosition(NeighborPosition& position){
-    if(GetCurrentThreadId()!=gameThread.load(std::memory_order_relaxed))return false;
-    const auto controller=playerController();
-    const auto pawn=controller ? prop(controller,"Pawn") : 0;
-    if(!valid(pawn))return false;
-    const auto location=fn(pawn,"K2_GetActorLocation");
+static bool readActorPosition(U actor, NeighborPosition& position) {
+    const auto location=fn(actor,"K2_GetActorLocation");
     if(!parameterIs(location,"ReturnValue",0,sizeof(NeighborPosition)))return false;
     NeighborPosition candidate{};
-    original(pawn,location,&candidate);
+    original(actor,location,&candidate);
     if(!std::isfinite(candidate.x) || !std::isfinite(candidate.y) || !std::isfinite(candidate.z))return false;
     position=candidate;
     return true;
 }
+
+static U playerPawnOnGameThread() {
+    if (GetCurrentThreadId() != gameThread.load(std::memory_order_relaxed)) return 0;
+    const auto controller = playerController();
+    const auto pawn = controller ? prop(controller, "Pawn") : 0;
+    return valid(pawn) ? pawn : 0;
+}
+
+bool GetPlayerPosition(NeighborPosition& position) {
+    const auto pawn = playerPawnOnGameThread();
+    return pawn && readActorPosition(pawn, position);
+}
+
+static U actorWorld(U actor) {
+    const auto level = read<U>(actor + 32);
+    if (!valid(level) || objectName(read<U>(level + 16)) != "Level") return 0;
+    const auto world = prop(level, "OwningWorld");
+    return valid(world) ? world : 0;
+}
+
+bool GetNeighborPosition(NeighborPosition& position) {
+    const auto player = playerPawnOnGameThread();
+    if (!player || !sosedDefault) return false;
+    const auto world = actorWorld(player);
+    if (!world) return false;
+    const auto neighbor = objectResult(sosedDefault, "FindSosed");
+    return neighbor && neighbor != player && actorWorld(neighbor) == world &&
+           readActorPosition(neighbor, position);
+}
+
 bool Init(void(*logger)(const char*)){
     logMessage=logger;base=(U)GetModuleHandleW(nullptr);auto dos=(IMAGE_DOS_HEADER*)base;auto nt=(IMAGE_NT_HEADERS*)(base+dos->e_lfanew);
     if(nt->FileHeader.TimeDateStamp!=1545572128||nt->OptionalHeader.SizeOfImage!=55848960){logger("Native menu: unsupported executable profile; F6 manager remains available.");return false;}
     names=read<U>(base+0x30db2d0);objects=read<U>(base+0x30e3f88);objectCount=read<int>(base+0x30e3f88+20);
     if(name(0)!="None"||name(1)!="ByteProperty"||objectCount<1000||objectCount>2000000){logger("Native menu: object validation failed.");return false;}
     cameraComponentClass=0;
-    for(int i=0;i<objectCount;i++){U o=object(i);auto n=objectName(o),type=objectName(read<U>(o+16));if(n=="Default__SlateBlueprintLibrary")slate=o;if(n=="Default__GameplayStatics")gameplay=o;if(n=="Default__KismetTextLibrary")textLib=o;if(n=="Button"&&type=="Class")buttonClass=o;if(n=="TextBlock"&&type=="Class")textClass=o;if(n=="Spacer"&&type=="Class")spacerClass=o;if(n=="CameraComponent"&&type=="Class")cameraComponentClass=o;if(n=="BPW_MenuPause_C"&&type=="WidgetBlueprintGeneratedClass")menuClass=o;if(n=="BPW_StartGame_C"&&type=="WidgetBlueprintGeneratedClass")startClass=o;if(read<U>(o+16)==menuClass&&valid(o)&&prop(o,"GameInstance"))menu=o;if(read<U>(o+16)==startClass&&valid(o)&&prop(o,"GameInstance"))startMenu=o;}
+    sosedDefault=0;
+    for (int i = 0; i < objectCount; ++i) {
+        const auto candidate = object(i);
+        const auto cls = read<U>(candidate + 16);
+        const auto name = objectName(candidate);
+        const auto type = objectName(cls);
+        if (name == "Default__SlateBlueprintLibrary") slate = candidate;
+        if (name == "Default__GameplayStatics") gameplay = candidate;
+        if (name == "Default__KismetTextLibrary") textLib = candidate;
+        if (name == "Button" && type == "Class") buttonClass = candidate;
+        if (name == "TextBlock" && type == "Class") textClass = candidate;
+        if (name == "Spacer" && type == "Class") spacerClass = candidate;
+        if (name == "CameraComponent" && type == "Class") cameraComponentClass = candidate;
+        if (name == "Default__Sosed" && type == "Sosed" &&
+            objectName(read<U>(candidate + 32)) == "/Script/HelloNeighbor")
+            sosedDefault = candidate;
+        if (name == "BPW_MenuPause_C" && type == "WidgetBlueprintGeneratedClass") menuClass = candidate;
+        if (name == "BPW_StartGame_C" && type == "WidgetBlueprintGeneratedClass") startClass = candidate;
+        if (cls == menuClass && valid(candidate) && prop(candidate, "GameInstance")) menu = candidate;
+        if (cls == startClass && valid(candidate) && prop(candidate, "GameInstance")) startMenu = candidate;
+    }
     int total=read<int>(names+1024);for(int i=0;i<total;i++){auto n=name(i);if(n=="BPW_RequestYesNo_C"||n=="BPW_RequestQuit_C"||n=="BPW_RequestRestartAct_C")popupNames.insert(i);if(n=="BPW_EnterKey_C")inputPopupName=i;}
     unsigned char sig[]={0x40,0x55,0x56,0x57,0x41,0x54,0x41,0x55,0x41,0x56,0x41,0x57};unsigned char got[sizeof sig]{};
     if(!menuClass)return false;

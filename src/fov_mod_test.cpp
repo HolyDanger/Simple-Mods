@@ -30,7 +30,7 @@ int wmain(int argc, wchar_t** argv) {
     NeighborHostV2 host{offsetof(NeighborHostV2, SetPlayerFovOverride), 2, nullptr,
                         nullptr, nullptr, readSetting, nullptr, nullptr, setFov};
     if (mod->OnEnable(&host) || requested != -1.0f) return 4;
-    host.size = sizeof(host);
+    host.size = offsetof(NeighborHostV2, GetNeighborPosition);
     allowOverride = false;
     if (mod->OnEnable(&host) || requested != -1.0f) return 5;
     allowOverride = true;

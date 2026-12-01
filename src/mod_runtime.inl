@@ -66,6 +66,11 @@ static int getPlayerPosition(void* context, NeighborPosition* position) {
     return Bridge::GetPlayerPosition(*position) ? 1 : 0;
 }
 
+static int getNeighborPosition(void* context, NeighborPosition* position) {
+    if (!executingGameTask || !context || context != callbackOwner || !position) return 0;
+    return Bridge::GetNeighborPosition(*position) ? 1 : 0;
+}
+
 static int setPlayerFovOverride(void* context, float degrees) {
     if (!context || context != callbackOwner || !std::isfinite(degrees) ||
         (playerFovOwner && playerFovOwner != context)) return 0;
@@ -268,7 +273,7 @@ static bool enable(Mod& mod, bool value) {
             return false;
         }
         mod.host2 = {sizeof(NeighborHostV2), 2, &mod, logMod, drawText, getSetting,
-                     queueGameTask, getPlayerPosition, setPlayerFovOverride};
+                     queueGameTask, getPlayerPosition, setPlayerFovOverride, getNeighborPosition};
     }
     ModCallbackScope scope(mod);
     if ((!mod.api1.abi && !mod.api2.abi) || !safeEnable(mod)) {
